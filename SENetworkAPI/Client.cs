@@ -22,7 +22,7 @@ namespace SENetworkAPI
 		/// id. Does nothing when there is no session.
 		/// </summary>
 		/// <param name="commandString">Command name, plus any arguments delimited with spaces</param>
-		/// <param name="message">Text to display in chat on arrival</param>
+		/// <param name="message">Ignored on a client</param>
 		/// <param name="data">Serialized payload</param>
 		/// <param name="sent">Send timestamp. Defaults to now</param>
 		/// <param name="steamId">Ignored: clients can only address the server</param>
@@ -34,7 +34,7 @@ namespace SENetworkAPI
 			if (player != null)
 			{
 				ulong steamUserId = player.SteamUserId;
-				SendCommand(new Command() { CommandString = commandString, Message = message, Data = data, Timestamp = (sent == null) ? DateTime.UtcNow.Ticks : sent.Value.Ticks, SteamId = steamUserId }, steamUserId, isReliable);
+				SendCommand(new Command() { CommandString = commandString, Data = data, Timestamp = (sent == null) ? DateTime.UtcNow.Ticks : sent.Value.Ticks, SteamId = steamUserId }, steamUserId, isReliable);
 			}
 			else
 			{
@@ -67,7 +67,7 @@ namespace SENetworkAPI
 		/// <param name="commandString">Command name, plus any arguments delimited with spaces</param>
 		/// <param name="point">Ignored on a client</param>
 		/// <param name="radius">Ignored on a client</param>
-		/// <param name="message">Text to display in chat on arrival</param>
+		/// <param name="message">Ignored on a client</param>
 		/// <param name="data">Serialized payload</param>
 		/// <param name="sent">Send timestamp. Defaults to now</param>
 		/// <param name="steamId">Ignored: clients can only address the server</param>
@@ -82,14 +82,10 @@ namespace SENetworkAPI
 			SendCommand(cmd, steamId, isReliable);
 		}
 
-		/// <summary>
-		/// Sends a line of chat to the server, which relays it. Not shown locally
-		/// until that relay arrives.
-		/// </summary>
-		/// <param name="message">The text to post</param>
+		/// <summary>Does nothing on a client. Only the server posts network chat.</summary>
+		/// <param name="message">Ignored on a client</param>
 		public override void Say(string message)
 		{
-			SendCommand(null, message);
 		}
 	}
 }

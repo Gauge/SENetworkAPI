@@ -168,13 +168,13 @@ receiver:
 
 ```csharp
 Network.SendCommand("update");
-Network.SendCommand("update", "text shown in chat");
+Network.SendCommand("update", "text shown in chat");              // server only
 Network.SendCommand("update", data: MyAPIGateway.Utilities.SerializeToBinary(config));
 Network.SendCommand("update", data: bytes, steamId: playerId);   // server only
 ```
 
 Command names are case insensitive. Never register `null`, which is reserved
-for chat relays.
+for server chat.
 
 On the server the instance can be cast for the server-only sends:
 

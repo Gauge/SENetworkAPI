@@ -34,14 +34,14 @@ namespace SENetworkAPI.Tests
 		}
 
 		[Fact]
-		public void SendCommand_CarriesMessageAndData()
+		public void SendCommand_CarriesDataAndOmitsChat()
 		{
 			Client client = GivenClient();
 
 			client.SendCommand("update", "hello", new byte[] { 1, 2, 3 });
 
 			Command cmd = TheOnlyCommandSent();
-			Assert.Equal("hello", cmd.Message);
+			Assert.Null(cmd.Message);
 			Assert.Equal(new byte[] { 1, 2, 3 }, cmd.Data);
 		}
 
@@ -144,30 +144,17 @@ namespace SENetworkAPI.Tests
 			Assert.Equal(PacketTarget.Server, packet.Target);
 			Command cmd = DecodeCommand(packet);
 			Assert.Equal("update", cmd.CommandString);
-			Assert.Equal("msg", cmd.Message);
+			Assert.Null(cmd.Message);
 		}
 
 		[Fact]
-		public void Say_SendsAMessageWithNoCommand()
+		public void Say_SendsAndDisplaysNothingOnAClient()
 		{
 			Client client = GivenClient();
 
 			client.Say("hello world");
 
-			Command cmd = TheOnlyCommandSent();
-			Assert.Null(cmd.CommandString);
-			Assert.Equal("hello world", cmd.Message);
-		}
-
-		[Fact]
-		public void SendCommand_DoesNotEchoTheMessageLocally()
-		{
-			// Unlike the server, a client waits for the server to broadcast the
-			// line back before it appears in chat.
-			Client client = GivenClient();
-
-			client.Say("hello");
-
+			Assert.Empty(Game.Sent);
 			Assert.Empty(Game.ShownMessages);
 		}
 

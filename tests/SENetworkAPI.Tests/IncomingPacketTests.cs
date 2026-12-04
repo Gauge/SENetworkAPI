@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using SEStubs;
 using VRage;
+using VRage.Utils;
 using Xunit;
 
 namespace SENetworkAPI.Tests
@@ -118,48 +119,33 @@ namespace SENetworkAPI.Tests
 			Assert.False(raised);
 		}
 
-		[Fact]
-		public void MessageOnlyPacket_IsRelayedToEveryClientByTheServer()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ClientMessageOnlyPacket_IsIgnoredByTheServer(bool dedicated)
 		{
-			GivenServer();
+			if (dedicated) GivenDedicatedServer();
+			else GivenServer();
 			Game.ClearTraffic();
 
-			Receive(EncodeCommandPacket(message: "player said something", from: ClientId));
+			Receive(EncodeCommandPacket(message: "hello"));
 
-			SentPacket relay = Assert.Single(Game.Sent);
-			Assert.Equal(PacketTarget.Others, relay.Target);
-			Command cmd = DecodeCommand(relay);
-			Assert.Equal("player said something", cmd.Message);
-			Assert.Null(cmd.CommandString);
+			Assert.Empty(Game.ShownMessages);
+			Assert.Empty(Game.Sent);
 		}
 
 		[Fact]
-		public void MessageOnlyPacket_OnAListenServer_IsShownTwice()
+		public void ClientPacketWithMessageAndCommand_StillRunsTheCommand()
 		{
-			// Documented quirk: the receive path shows the message, and the relay
-			// through Server.SendCommand shows it again on the host.
-			GivenServer();
-			Game.ClearTraffic();
+			NetworkAPI api = GivenServer();
+			ulong sender = 0;
+			api.RegisterNetworkCommand("update", (s, c, d, t) => sender = s);
 
-			Receive(EncodeCommandPacket(message: "double vision", from: ClientId));
+			Receive(EncodeCommandPacket("update", message: "updating", from: HostId));
 
-			Assert.Equal(2, Game.ShownMessages.Count);
-		}
-
-		[Fact]
-		public void MessageOnlyPacket_IsNotShownOnADedicatedServerReceivePath()
-		{
-			GivenDedicatedServer();
-			Game.ClearTraffic();
-
-			Receive(EncodeCommandPacket(message: "relay me", from: ClientId));
-
-			// Still relayed to the clients...
-			Assert.Single(Game.Sent);
-			// ...and the receive path itself skips ShowMessage because IsDedicated.
-			// The single remaining call comes from the relay inside Server.SendCommand,
-			// which is a no-op in the real game (a DS has no chat window).
-			Assert.Single(Game.ShownMessages);
+			Assert.Equal(ClientId, sender);
+			Assert.Empty(Game.ShownMessages);
+			Assert.Empty(Game.Sent);
 		}
 
 		[Fact]
@@ -233,6 +219,67 @@ namespace SENetworkAPI.Tests
 
 			Assert.Equal(big, received);
 			Assert.Equal(1, MyCompression.DecompressCallCount);
+		}
+
+		[Theory]
+		[InlineData(false, 0)]
+		[InlineData(true, 0)]
+		[InlineData(true, 1)]
+		public void OversizedCompressedClientPacket_IsDroppedBeforeDecompression(bool isProperty, int batchFormat)
+		{
+			NetworkAPI api = GivenServer();
+			NetworkAPI.LogNetworkTraffic = true;
+			MyLog.Default.Clear();
+			int calls = 0;
+			api.RegisterNetworkCommand("bulk", (s, c, d, t) => calls++);
+			Command cmd = new Command
+			{
+				CommandString = isProperty ? null : "bulk",
+				IsCompressed = true,
+				IsProperty = isProperty,
+				BatchFormat = batchFormat,
+				Data = MyCompression.Compress(new byte[1024 * 1024 + 1]),
+			};
+
+			Receive(StubSerializer.Serialize(cmd));
+
+			Assert.Equal(0, MyCompression.DecompressCallCount);
+			Assert.Equal(0, calls);
+			Assert.Empty(MyLog.Default.Entries);
+		}
+
+		[Theory]
+		[InlineData(true, 1024 * 1024)]
+		[InlineData(false, 1024 * 1024 + 1)]
+		public void CompressedPackets_AtTheClientLimitOrFromTheServer_AreDelivered(bool receiveOnServer, int size)
+		{
+			NetworkAPI api = receiveOnServer ? (NetworkAPI)GivenServer() : GivenClient();
+			byte[] received = null;
+			api.RegisterNetworkCommand("bulk", (s, c, d, t) => received = d);
+
+			Receive(EncodeCommandPacket("bulk", data: new byte[size], compress: true));
+
+			Assert.Equal(size, received.Length);
+		}
+
+		[Fact]
+		public void MalformedCompressedClientPackets_AreDroppedWithoutLogging()
+		{
+			NetworkAPI api = GivenServer();
+			NetworkAPI.LogNetworkTraffic = true;
+			MyLog.Default.Clear();
+			bool invoked = false;
+			api.RegisterNetworkCommand("bulk", (s, c, d, t) => invoked = true);
+			byte[] corrupt = MyCompression.Compress(new byte[] { 1, 2, 3 });
+			corrupt[sizeof(int)] = 0; // Corrupt the first GZip header byte.
+
+			foreach (byte[] data in new[] { null, new byte[] { 1, 2, 3 }, corrupt })
+			{
+				Receive(StubSerializer.Serialize(new Command { CommandString = "bulk", IsCompressed = true, Data = data }));
+			}
+
+			Assert.False(invoked);
+			Assert.Empty(MyLog.Default.Entries);
 		}
 
 		[Fact]

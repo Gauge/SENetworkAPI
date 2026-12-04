@@ -321,25 +321,20 @@ namespace SENetworkAPI.Tests
 		}
 
 		[Fact]
-		public void RadiusSend_WithAMessage_AmplifiesItOnAListenServer()
+		public void RadiusSend_WithAMessage_ShowsOnceAndKeepsItsRecipients()
 		{
-			// The host is inside its own radius and is not excluded (the filter
-			// only skips Command.SteamId, which is 0 here), and the engine
-			// delivers a packet addressed to the local player straight back.
-			// So the line is shown three times on the host -- local echo, own
-			// packet, then the relay's echo -- and the clients receive it twice.
 			Server server = GivenServer();
 			Game.Players.Add(201, Vector3D.Zero);
+			Game.Players.Add(202, new Vector3D(2000, 0, 0));
 			Game.ClearTraffic();
 
 			server.SendCommand("boom", Vector3D.Zero, 1000, message: "kaboom");
 
-			Assert.Equal(3, Game.ShownMessages.Count);
-			Assert.All(Game.ShownMessages, m => Assert.Equal("kaboom", m.Text));
-			// Two directed packets (host, client 201) plus a full broadcast that
-			// the host emitted while handling its own copy.
-			Assert.Equal(3, Game.Sent.Count);
-			Assert.Single(Game.Sent, p => p.Target == PacketTarget.Others);
+			Assert.Equal("kaboom", Assert.Single(Game.ShownMessages).Text);
+			Assert.Equal(2, Game.Sent.Count);
+			Assert.All(Game.Sent, p => Assert.Equal(PacketTarget.Direct, p.Target));
+			SentPacket clientPacket = Assert.Single(Game.Sent, p => p.Recipient == 201);
+			Assert.Equal("kaboom", DecodeCommand(clientPacket).Message);
 		}
 
 		[Fact]

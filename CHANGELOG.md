@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+* Only the server can send mod chat through `Say` or the `message` argument
+  of `SendCommand`. A client's command still runs when it includes chat text.
+  Server messages appear once on the host and reach their intended recipients.
+* Servers silently drop compressed client packets that would unpack beyond
+  1 MiB. The limit covers commands, properties and compact batches. Server
+  sends to clients can still carry larger payloads.
+
 * Route automatic session cleanup through internal methods, retaining public
   `Dispose()` and `Close()` as compatibility wrappers. Clarify that their
   warnings refer to manual calls when `SessionTools` is included.

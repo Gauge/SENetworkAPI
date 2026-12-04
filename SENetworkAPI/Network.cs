@@ -53,6 +53,9 @@ namespace SENetworkAPI
 		/// </summary>
 		public const int UnreliableMessageLimit = 1024;
 
+		// Client requests and property batches are small compared with server data.
+		private const int MaxClientDecompressedBytes = 1024 * 1024;
+
 		internal static bool ResolveReliability(byte[] packet, bool isReliable)
 		{
 			return isReliable || packet.Length > UnreliableMessageLimit;
@@ -234,8 +237,9 @@ namespace SENetworkAPI
 
 		private void HandleIncomingPacket(ushort channelId, byte[] payload, ulong senderId, bool fromServer)
 		{
+			bool isServer = MyAPIGateway.Multiplayer.IsServer;
 			// Reject unauthenticated client-to-client traffic before decoding it.
-			if (channelId != ComId || (!MyAPIGateway.Multiplayer.IsServer && !fromServer))
+			if (channelId != ComId || (!isServer && !fromServer))
 			{
 				return;
 			}
@@ -256,21 +260,20 @@ namespace SENetworkAPI
 
 				// A server-provided envelope may describe a relayed sender. Clients
 				// trust that envelope only after verifying the transport's server flag.
-				if (MyAPIGateway.Multiplayer.IsServer)
+				if (isServer)
 				{
 					cmd.SteamId = senderId;
+				}
+
+				if (cmd.IsCompressed && !TryDecompress(cmd, !fromServer))
+				{
+					return;
 				}
 
 				if (LogNetworkTraffic)
 				{
 					MyLog.Default.Info($"[NetworkAPI] ----- TRANSMISSION RECIEVED -----");
 					MyLog.Default.Info($"[NetworkAPI] Type: {((cmd.IsProperty) ? "Property" : $"Command ID: {cmd.CommandString}")}, {(cmd.IsCompressed ? "Compressed, " : "")}From: {cmd.SteamId} ");
-				}
-
-				if (cmd.IsCompressed)
-				{
-					cmd.Data = MyCompression.Decompress(cmd.Data);
-					cmd.IsCompressed = false;
 				}
 
 				if (cmd.BatchFormat != 0)
@@ -300,20 +303,10 @@ namespace SENetworkAPI
 				}
 				else
 				{
-					if (!string.IsNullOrWhiteSpace(cmd.Message))
+					// Server sends already display locally, including sends that loop back.
+					if (!isServer && !string.IsNullOrWhiteSpace(cmd.Message) && MyAPIGateway.Session != null)
 					{
-						if (!MyAPIGateway.Utilities.IsDedicated)
-						{
-							if (MyAPIGateway.Session != null)
-							{
-								MyAPIGateway.Utilities.ShowMessage(ModName, cmd.Message);
-							}
-						}
-
-						if (MyAPIGateway.Multiplayer.IsServer)
-						{
-							SendCommand(null, cmd.Message);
-						}
+						MyAPIGateway.Utilities.ShowMessage(ModName, cmd.Message);
 					}
 
 					if (cmd.CommandString != null)
@@ -342,6 +335,36 @@ namespace SENetworkAPI
 			catch (Exception e)
 			{
 				MyLog.Default.Error($"[NetworkAPI] Failure in message processing:\n{e.ToString()}");
+			}
+		}
+
+		private static bool TryDecompress(Command cmd, bool fromClient)
+		{
+			if (fromClient)
+			{
+				if (cmd.Data == null || cmd.Data.Length <= sizeof(int))
+				{
+					return false;
+				}
+
+				// MyCompression allocates the declared size and reads at most that
+				// many bytes from the GZip stream.
+				int declaredSize = BitConverter.ToInt32(cmd.Data, 0);
+				if (declaredSize < 0 || declaredSize > MaxClientDecompressedBytes)
+				{
+					return false;
+				}
+			}
+
+			try
+			{
+				cmd.Data = MyCompression.Decompress(cmd.Data);
+				return true;
+			}
+			// The script whitelist excludes the GZip decoder's InvalidDataException.
+			catch (Exception) when (fromClient)
+			{
+				return false;
 			}
 		}
 
@@ -444,7 +467,7 @@ namespace SENetworkAPI
 		/// to one client, or to all of them when no steam id is given.
 		/// </summary>
 		/// <param name="commandString">Command name, plus any arguments delimited with spaces</param>
-		/// <param name="message">Text to display in chat on arrival</param>
+		/// <param name="message">Server only. Text to display in chat on arrival</param>
 		/// <param name="data">Serialized payload</param>
 		/// <param name="sent">Send timestamp. Defaults to now</param>
 		/// <param name="steamId">Recipient, or 0 for all. Ignored by clients</param>
@@ -458,7 +481,7 @@ namespace SENetworkAPI
 		/// <param name="commandString">Command name, plus any arguments delimited with spaces</param>
 		/// <param name="point">Center of the send sphere, in world space</param>
 		/// <param name="radius">Radius of the send sphere. 0 uses the world's sync distance</param>
-		/// <param name="message">Text to display in chat on arrival</param>
+		/// <param name="message">Server only. Text to display in chat on arrival</param>
 		/// <param name="data">Serialized payload</param>
 		/// <param name="sent">Send timestamp. Defaults to now</param>
 		/// <param name="steamId">Recipient, ignoring the radius, or 0 for everyone in range</param>
@@ -469,7 +492,7 @@ namespace SENetworkAPI
 
 		internal abstract void SendCommand(Command cmd, Vector3D point, double range = 0, ulong steamId = ulong.MinValue, bool isReliable = true);
 
-		/// <summary>Posts a line of chat under <see cref="ModName"/>.</summary>
+		/// <summary>Posts a line of chat from the server under <see cref="ModName"/>.</summary>
 		/// <param name="message">The text to post</param>
 		public abstract void Say(string message);
 
