@@ -46,15 +46,16 @@ namespace SENetworkAPI.Tests
 		}
 
 		[Fact]
-		public void SendCommand_WithoutAPlayer_SendsNothingAndWarns()
+		public void SendCommand_WithoutAPlayer_StillSendsWithZeroSteamId()
 		{
 			Client client = GivenClient();
 			Game.Session.Player = null;
 
 			client.SendCommand("update");
 
-			Assert.Empty(Game.Sent);
-			Assert.True(LoggedWarning("Session does not exist"));
+			SentPacket packet = Assert.Single(Game.Sent);
+			Assert.Equal(PacketTarget.Server, packet.Target);
+			Assert.Equal(0UL, DecodeCommand(packet).SteamId);
 		}
 
 		[Fact]

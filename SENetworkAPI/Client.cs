@@ -29,11 +29,11 @@ namespace SENetworkAPI
 		/// <param name="isReliable">False permits the unreliable channel for small packets</param>
 		public override void SendCommand(string commandString, string message = null, byte[] data = null, DateTime? sent = null, ulong steamId = ulong.MinValue, bool isReliable = true)
 		{
-			IMyPlayer player = MyAPIGateway.Session?.Player;
+			IMySession session = MyAPIGateway.Session;
 
-			if (player != null)
+			if (session != null)
 			{
-				ulong steamUserId = player.SteamUserId;
+				ulong steamUserId = session.Player?.SteamUserId ?? 0;
 				SendCommand(new Command() { CommandString = commandString, Data = data, Timestamp = (sent == null) ? DateTime.UtcNow.Ticks : sent.Value.Ticks, SteamId = steamUserId }, steamUserId, isReliable);
 			}
 			else

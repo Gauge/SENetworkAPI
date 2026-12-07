@@ -298,6 +298,7 @@ namespace VRage.Game.ModAPI
 	{
 		ulong SteamUserId { get; }
 		string DisplayName { get; }
+		bool IsBot { get; }
 		Vector3D GetPosition();
 	}
 }

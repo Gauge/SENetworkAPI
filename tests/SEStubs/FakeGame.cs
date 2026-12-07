@@ -47,6 +47,7 @@ namespace SEStubs
 	{
 		public ulong SteamUserId { get; set; }
 		public string DisplayName { get; set; } = "Player";
+		public bool IsBot { get; set; }
 		public Vector3D Position { get; set; }
 
 		public Vector3D GetPosition() => Position;

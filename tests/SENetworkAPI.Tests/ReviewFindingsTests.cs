@@ -260,5 +260,49 @@ namespace SENetworkAPI.Tests
 			Assert.Null(backgroundError);
 			Assert.Equal(42, targetProp.Value);
 		}
+
+		[Fact]
+		public void ServerRadiusSend_SkipsBotAndZeroSteamIdPlayers()
+		{
+			Server server = GivenServer(hostSteamId: HostId);
+			((FakePlayer)Game.Session.Player).Position = new Vector3D(1e9, 0, 0);
+			FakePlayer bot = Game.Players.Add(999, Vector3D.Zero);
+			bot.IsBot = true;
+			Game.Players.Add(0, Vector3D.Zero);
+			Game.Players.Add(ClientId, Vector3D.Zero);
+			Game.ClearTraffic();
+
+			server.SendCommand("ping", Vector3D.Zero, 1000);
+
+			SentPacket sent = Assert.Single(Game.Sent);
+			Assert.Equal(ClientId, sent.Recipient);
+		}
+
+		[Fact]
+		public void NetworkAPIInit_ConcurrentCalls_CreateSingleInstance()
+		{
+			Game = FakeGame.StartClient();
+			NetworkAPI[] seen = new NetworkAPI[4];
+			var start = new System.Threading.ManualResetEventSlim(false);
+			var threads = new System.Threading.Thread[seen.Length];
+			for (int i = 0; i < seen.Length; i++)
+			{
+				int index = i;
+				threads[i] = new System.Threading.Thread(() =>
+				{
+					start.Wait();
+					NetworkAPI.Init(ComId, ModName, "/test");
+					seen[index] = NetworkAPI.Instance;
+				});
+				threads[i].Start();
+			}
+
+			start.Set();
+			for (int i = 0; i < threads.Length; i++) threads[i].Join();
+
+			Assert.NotNull(NetworkAPI.Instance);
+			Assert.All(seen, inst => Assert.Same(NetworkAPI.Instance, inst));
+			Assert.Equal(1, Game.Multiplayer.HandlerCount(ComId));
+		}
 	}
 }

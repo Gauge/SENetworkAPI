@@ -527,14 +527,19 @@ namespace SENetworkAPI
 			Shutdown();
 		}
 
+		private static readonly object InitLock = new object();
+
 		internal static void Shutdown()
 		{
-			if (IsInitialized)
+			lock (InitLock)
 			{
-				Instance.UnregisterHandlers();
-			}
+				if (IsInitialized)
+				{
+					Instance.UnregisterHandlers();
+				}
 
-			Instance = null;
+				Instance = null;
+			}
 
 			NetSync.ClearRegistries();
 		}
@@ -542,7 +547,7 @@ namespace SENetworkAPI
 		/// <summary>
 		/// Creates the instance for this mod, a <see cref="Client"/> or a
 		/// <see cref="Server"/> depending on the game state. No-op if already
-		/// initialized. Must run on the game update thread.
+		/// initialized.
 		/// </summary>
 		/// <param name="comId">The communication channel this mod sends and listens on. Shared game wide, so pick an uncommon value</param>
 		/// <param name="modName">Sender name used for chat messages the API prints</param>
@@ -552,13 +557,19 @@ namespace SENetworkAPI
 			if (IsInitialized)
 				return;
 
-			if (!MyAPIGateway.Multiplayer.IsServer)
+			lock (InitLock)
 			{
-				Instance = new Client(comId, modName, keyword);
-			}
-			else
-			{
-				Instance = new Server(comId, modName, keyword);
+				if (IsInitialized)
+					return;
+
+				if (!MyAPIGateway.Multiplayer.IsServer)
+				{
+					Instance = new Client(comId, modName, keyword);
+				}
+				else
+				{
+					Instance = new Server(comId, modName, keyword);
+				}
 			}
 		}
 

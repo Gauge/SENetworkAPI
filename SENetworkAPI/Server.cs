@@ -59,7 +59,10 @@ namespace SENetworkAPI
 					m_snapshotSource.Clear();
 					MyAPIGateway.Players.GetPlayers(m_snapshotSource);
 					for (int i = 0; i < m_snapshotSource.Count; i++)
-						if (m_snapshotSource[i].SteamUserId == sendTo) recipients.Add(sendTo);
+					{
+						IMyPlayer player = m_snapshotSource[i];
+						if (!player.IsBot && player.SteamUserId == sendTo) recipients.Add(sendTo);
+					}
 					m_snapshotSource.Clear();
 					return recipients;
 				}
@@ -273,14 +276,17 @@ namespace SENetworkAPI
 				m_matches = new int[capacity];
 			}
 
+			int write = 0;
 			for (int i = 0; i < count; i++)
 			{
 				IMyPlayer player = m_snapshotSource[i];
-				m_snapshotPositions[i] = player.GetPosition();
-				m_snapshotIds[i] = player.SteamUserId;
+				if (player.IsBot || player.SteamUserId == 0) continue;
+				m_snapshotPositions[write] = player.GetPosition();
+				m_snapshotIds[write] = player.SteamUserId;
+				write++;
 			}
 
-			m_snapshotCount = count;
+			m_snapshotCount = write;
 
 			m_snapshotSource.Clear();
 		}
