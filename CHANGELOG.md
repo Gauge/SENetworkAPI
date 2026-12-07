@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+* Cap legacy client `Command.Properties` batches at `MaxUpdatesPerPacket`,
+  deduplicate pending `(property, target)` fetch answers in `QueueFetchAnswer`,
+  and clear `answersByTarget` after flushing.
+* Relay server `Both` property updates after `ValueChanged` and
+  `ValueChangedByNetwork` run (skipping relay if reverted, re-serializing if
+  clamped), and exclude the originating client from accepted relays.
+* Synchronize `NetSync.RouteMessage` property registry lookups and
+  `NetworkAPI.Init`/`Shutdown` against concurrent entity loading.
+* Stamp `Command.Timestamp` on non-positional server `NetSync` sends and limit
+  listen-server local chat display (`ShowLocally`) to sends that actually target
+  the host.
+* Cancel queued updates, fetches, and fetch answers when an entity closes;
+  immediately fetch `SyncOnLoad` properties attached to entities already in the
+  scene; stop self-targeted `NetSync.Push(hostId)` from transmitting; and
+  null-check `CubeGrid` in `NetSync<T>.Descriptor()`.
+* Skip bot and zero-ID players in server recipient snapshots and allow
+  `Client.SendCommand` whenever a session exists even before `Session.Player` is
+  populated.
+
 * Only the server can send mod chat through `Say` or the `message` argument
   of `SendCommand`. A client's command still runs when it includes chat text.
   Server messages appear once on the host and reach their intended recipients.
