@@ -241,6 +241,7 @@ namespace VRage.Game.Entity
 		private static long _nextEntityId = 1;
 
 		public long EntityId { get; set; }
+		public bool InScene { get; set; }
 		public MyDefinitionId? DefinitionId { get; set; }
 		public VRage.Game.Components.MyPositionComponentBase PositionComp { get; set; } = new VRage.Game.Components.MyPositionComponentBase();
 
@@ -253,10 +254,18 @@ namespace VRage.Game.Entity
 		}
 
 		/// <summary>Raises AddedToScene, as the game does when the entity enters the world.</summary>
-		public void AddToScene() => AddedToScene?.Invoke(this);
+		public void AddToScene()
+		{
+			InScene = true;
+			AddedToScene?.Invoke(this);
+		}
 
 		/// <summary>Raises OnClose, as the game does when the entity is removed.</summary>
-		public void Close() => OnClose?.Invoke(this);
+		public void Close()
+		{
+			InScene = false;
+			OnClose?.Invoke(this);
+		}
 
 		/// <summary>Number of live AddedToScene subscribers (used to assert unsubscription).</summary>
 		public int AddedToSceneSubscriberCount => AddedToScene?.GetInvocationList().Length ?? 0;

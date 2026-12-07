@@ -107,6 +107,8 @@ namespace SENetworkAPI
 
 		internal bool IsFetchPending;
 
+		internal bool IsClosed;
+
 		internal ulong RelayExclude;
 
 		/// <summary>Requests the current value from the server. No-op on a server.</summary>
@@ -175,6 +177,11 @@ namespace SENetworkAPI
 
 			lock (locker)
 			{
+				if (property.IsClosed)
+				{
+					return;
+				}
+
 				if (property.IsDirty)
 				{
 					if (property.RelayExclude != excludeSender)
@@ -203,7 +210,7 @@ namespace SENetworkAPI
 
 			lock (locker)
 			{
-				if (property.IsFetchPending)
+				if (property.IsClosed || property.IsFetchPending)
 				{
 					return;
 				}
@@ -225,7 +232,7 @@ namespace SENetworkAPI
 
 			lock (locker)
 			{
-				if (!pendingAnswerKeys.Add(new FetchAnswerKey { Property = property, Target = sendTo }))
+				if (property.IsClosed || !pendingAnswerKeys.Add(new FetchAnswerKey { Property = property, Target = sendTo }))
 				{
 					return;
 				}
@@ -292,7 +299,7 @@ namespace SENetworkAPI
 			for (int i = 0; i < due.Count; i++)
 			{
 				NetSync property = due[i];
-				if (!property.IsDirty || property.IsInFlush) continue;
+				if (property.IsClosed || !property.IsDirty || property.IsInFlush) continue;
 				Destination destination = new Destination {
 					Entity = server != null && property.LimitToSyncDistance ? property.Entity : null,
 					Lossy = property.IsLossy,
@@ -381,6 +388,10 @@ namespace SENetworkAPI
 			{
 				NetSync property = dueFetches[i];
 				property.IsFetchPending = false;
+				if (property.IsClosed)
+				{
+					continue;
+				}
 
 				SyncData request = property.BuildFetch();
 
@@ -403,6 +414,11 @@ namespace SENetworkAPI
 
 			for (int i = 0; i < dueAnswers.Count; i++)
 			{
+				if (dueAnswers[i].IsClosed)
+				{
+					continue;
+				}
+
 				ulong target = dueAnswerTargets[i];
 				List<SyncData> answers;
 
@@ -799,7 +815,10 @@ namespace SENetworkAPI
 				if (firstOnEntity)
 				{
 					Entity.OnClose += Entity_OnClose;
-					Entity.AddedToScene += SyncOnAddedToScene;
+					if (!Entity.InScene)
+					{
+						Entity.AddedToScene += SyncOnAddedToScene;
+					}
 				}
 			}
 			else
@@ -811,7 +830,7 @@ namespace SENetworkAPI
 				}
 			}
 
-			if (SyncOnLoad && Entity == null)
+			if (SyncOnLoad && (Entity == null || Entity.InScene))
 			{
 				Fetch();
 			}
@@ -852,7 +871,19 @@ namespace SENetworkAPI
 
 			lock (locker)
 			{
-				PropertiesByEntity.Remove(entity);
+				List<NetSync> properties;
+				if (PropertiesByEntity.TryGetValue(entity, out properties))
+				{
+					for (int i = 0; i < properties.Count; i++)
+					{
+						properties[i].IsClosed = true;
+						properties[i].IsDirty = false;
+						properties[i].IsFetchPending = false;
+						properties[i].RelayExclude = 0;
+					}
+
+					PropertiesByEntity.Remove(entity);
+				}
 			}
 		}
 
@@ -1054,6 +1085,11 @@ namespace SENetworkAPI
 
 		private void SendValue(SyncType syncType = SyncType.Broadcast, ulong sendTo = ulong.MinValue, byte[] serializedValue = null, ulong excludeSender = 0)
 		{
+			if (IsClosed)
+			{
+				return;
+			}
+
 			IsDirty = false;
 			RelayExclude = 0;
 			if (syncType != SyncType.None)
@@ -1147,6 +1183,7 @@ namespace SENetworkAPI
 				if (id == sendTo && id != ulong.MinValue)
 				{
 					MyLog.Default.Error($"[NetworkAPI] _ERROR_ {Descriptor()} The sender id is the same as the recievers id. data will not be sent.");
+					return;
 				}
 
 				if (NetworkAPI.LogNetworkTraffic)
@@ -1212,7 +1249,7 @@ namespace SENetworkAPI
 			{
 				if (Entity is MyCubeBlock)
 				{
-					return $"<{(Entity as MyCubeBlock).CubeGrid.DisplayName}_{((Entity.DefinitionId?.SubtypeId == null) ? Entity.GetType().Name.ToString() : Entity.DefinitionId?.SubtypeId.ToString())}.{Entity.EntityId}_{typeof(T).Name}.{Id}>";
+					return $"<{(Entity as MyCubeBlock).CubeGrid?.DisplayName}_{((Entity.DefinitionId?.SubtypeId == null) ? Entity.GetType().Name.ToString() : Entity.DefinitionId?.SubtypeId.ToString())}.{Entity.EntityId}_{typeof(T).Name}.{Id}>";
 				}
 
 				return $"<{((Entity.DefinitionId?.SubtypeId == null) ? Entity.GetType().Name.ToString() : Entity.DefinitionId?.SubtypeId.ToString())}.{Entity.EntityId}_{typeof(T).Name}.{Id}>";

@@ -147,7 +147,7 @@ namespace SENetworkAPI.Tests
 			Assert.Equal(100, StubSerializer.Deserialize<int>(DecodeSyncData(relayed).Data));
 		}
 
-		[Fact(Skip = "Review finding: Entity_OnClose does not cancel queued coalesced updates, fetches, or fetch answers")]
+		[Fact]
 		public void ClosedEntity_ShouldNotFlushQueuedCoalescedUpdate()
 		{
 			GivenServer();
@@ -163,7 +163,25 @@ namespace SENetworkAPI.Tests
 			Assert.Empty(Game.Sent);
 		}
 
-		[Fact(Skip = "Review finding: NetSync.Init does not fetch when SyncOnLoad is true on an entity already in the scene")]
+		[Fact]
+		public void ClosedEntity_ShouldNotFlushQueuedFetchOrFetchAnswer()
+		{
+			GivenServer();
+			MyEntity entity = Game.CreateEntity();
+			NetSync<int> property = new NetSync<int>(entity, TransferType.ServerToClient, 42, syncOnLoad: false);
+			bool callbackInvoked = false;
+			property.BeforeFetchRequestResponse += _ => callbackInvoked = true;
+			Game.ClearTraffic();
+
+			Receive(EncodePropertyPacket(property.Id, entity.EntityId, SyncType.Fetch, from: ClientId), senderId: ClientId, fromServer: false);
+			entity.Close();
+			Game.NextFrame();
+
+			Assert.False(callbackInvoked);
+			Assert.Empty(Game.Sent);
+		}
+
+		[Fact]
 		public void EntityProperty_AddedAfterEntityEnteredScene_ShouldStillSyncOnLoad()
 		{
 			GivenClient();
@@ -180,7 +198,7 @@ namespace SENetworkAPI.Tests
 			Assert.Single(Game.Sent);
 		}
 
-		[Fact(Skip = "Review finding: NetSync<T>.Descriptor dereferences MyCubeBlock.CubeGrid without a null check")]
+		[Fact]
 		public void Descriptor_OnBlockWithNullCubeGrid_ShouldNotThrowWhenLoggingTraffic()
 		{
 			GivenClient();
