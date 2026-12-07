@@ -575,7 +575,13 @@ namespace SENetworkAPI
 			NetSync property;
 			if (pack.EntityId == 0)
 			{
-				if (!PropertyById.TryGetValue(pack.Id, out property))
+				bool found;
+				lock (locker)
+				{
+					found = PropertyById.TryGetValue(pack.Id, out property);
+				}
+
+				if (!found)
 				{
 					MyLog.Default.Info($"[NetworkAPI] id not registered in dictionary 'PropertyById'");
 					return;
@@ -591,20 +597,32 @@ namespace SENetworkAPI
 					return;
 				}
 
-				List<NetSync> properties;
-				if (!PropertiesByEntity.TryGetValue(entity, out properties))
+				bool entityFound;
+				bool inRange = false;
+				property = null;
+
+				lock (locker)
+				{
+					List<NetSync> properties;
+					entityFound = PropertiesByEntity.TryGetValue(entity, out properties);
+					if (entityFound && pack.Id >= 0 && pack.Id < properties.Count)
+					{
+						property = properties[(int)pack.Id];
+						inRange = true;
+					}
+				}
+
+				if (!entityFound)
 				{
 					MyLog.Default.Info($"[NetworkAPI] Entity not registered in dictionary 'PropertiesByEntity'");
 					return;
 				}
 
-				if (pack.Id < 0 || pack.Id >= properties.Count)
+				if (!inRange)
 				{
 					MyLog.Default.Info($"[NetworkAPI] property index out of range");
 					return;
 				}
-
-				property = properties[(int)pack.Id];
 			}
 
 			bool isServer = MyAPIGateway.Multiplayer.IsServer;

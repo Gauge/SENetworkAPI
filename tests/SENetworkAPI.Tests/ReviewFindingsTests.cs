@@ -203,5 +203,44 @@ namespace SENetworkAPI.Tests
 
 			Assert.Empty(Game.ShownMessages);
 		}
+
+		[Fact]
+		public void RouteMessage_ConcurrentWithEntityPropertyRegistration_DoesNotThrow()
+		{
+			GivenClient();
+			MyEntity target = Game.CreateEntity();
+			NetSync<int> targetProp = new NetSync<int>(target, TransferType.ServerToClient, 0, syncOnLoad: false);
+			byte[] data = StubSerializer.Serialize(42);
+			Exception backgroundError = null;
+			bool stop = false;
+
+			var writer = new System.Threading.Thread(() =>
+			{
+				try
+				{
+					for (int i = 0; i < 200 && !stop; i++)
+					{
+						MyEntity e = new MyEntity();
+						new NetSync<int>(e, TransferType.ServerToClient, i, syncOnLoad: false);
+						e.Close();
+					}
+				}
+				catch (Exception ex)
+				{
+					backgroundError = ex;
+				}
+			});
+
+			writer.Start();
+			for (int i = 0; i < 200; i++)
+			{
+				NetSync.RouteMessage(new SyncData { Id = targetProp.Id, EntityId = target.EntityId, SyncType = SyncType.Post, Data = data }, HostId, 1);
+			}
+			stop = true;
+			writer.Join();
+
+			Assert.Null(backgroundError);
+			Assert.Equal(42, targetProp.Value);
+		}
 	}
 }
