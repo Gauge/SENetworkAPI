@@ -1,0 +1,154 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using SEStubs;
+using Sandbox.Game.Entities;
+using VRage.Game.Components;
+using VRage.Game.Entity;
+using VRageMath;
+using Xunit;
+
+namespace SENetworkAPI.Tests
+{
+	/// <summary>
+	/// Reproducers for bugs found during the SENetworkAPI review.
+	/// Marked skipped until the corresponding fixes are decided on.
+	/// </summary>
+	public class ReviewFindingsTests : NetworkTestBase
+	{
+		private class TestSessionComponent : MySessionComponentBase { }
+
+		[Fact(Skip = "Review finding: legacy Command.Properties has no count limit and QueueFetchAnswer does not deduplicate (property, sender)")]
+		public void LegacyPropertiesBatch_WithExcessiveDuplicateFetches_ShouldBeCappedAndDeduplicated()
+		{
+			GivenServer();
+			NetSync<byte[]> property = new NetSync<byte[]>(new TestSessionComponent(), TransferType.ServerToClient, new byte[256], syncOnLoad: false);
+			int fetchCallbacks = 0;
+			property.BeforeFetchRequestResponse += _ => fetchCallbacks++;
+			Game.ClearTraffic();
+
+			const int duplicateCount = NetSync.MaxUpdatesPerPacket + 100;
+			List<SyncData> fetches = new List<SyncData>(duplicateCount);
+			for (int i = 0; i < duplicateCount; i++)
+			{
+				fetches.Add(new SyncData { Id = property.Id, EntityId = 0, SyncType = SyncType.Fetch });
+			}
+
+			byte[] packet = StubSerializer.Serialize(new Command {
+				IsProperty = true,
+				Properties = fetches,
+				Timestamp = DateTime.UtcNow.Ticks,
+			});
+
+			Receive(packet, senderId: ClientId, fromServer: false);
+			Game.NextFrame();
+
+			Assert.True(fetchCallbacks <= 1, $"Expected at most 1 fetch callback after capping/deduping, got {fetchCallbacks}.");
+		}
+
+		[Fact(Skip = "Review finding: NetSync.SetNetworkValue relays without excluding the originating client or preserving its sender ID")]
+		public void ServerRelay_OfClientBothPropertyUpdate_ShouldExcludeOriginatingClientAndPreserveSender()
+		{
+			GivenServer(hostSteamId: HostId);
+			Game.Players.Add(ClientId, Vector3D.Zero);
+			Game.Players.Add(201, Vector3D.Zero);
+			MyEntity entity = Game.CreateEntity();
+			NetSync<int> property = new NetSync<int>(entity, TransferType.Both, 0, syncOnLoad: false, limitToSyncDistance: true);
+			Game.ClearTraffic();
+
+			Receive(EncodePropertyPacket(property.Id, entity.EntityId, SyncType.Broadcast, 42, from: ClientId), senderId: ClientId, fromServer: false);
+
+			SentPacket relayed = Assert.Single(Game.Sent);
+			Assert.Equal(201UL, relayed.Recipient);
+			Assert.Equal(ClientId, DecodeCommand(relayed).SteamId);
+		}
+
+		[Fact(Skip = "Review finding: Server.SendCommand(Command, ulong, bool) does not stamp Command.Timestamp when 0")]
+		public void ServerNonPositionalNetSyncSend_ShouldStampNonZeroTimestamp()
+		{
+			GivenServer();
+			NetSync<int> property = new NetSync<int>(new TestSessionComponent(), TransferType.ServerToClient, 0, syncOnLoad: false);
+			Game.ClearTraffic();
+
+			property.Value = 7;
+
+			Command sent = TheOnlyCommandSent();
+			Assert.True(sent.Timestamp > 0, $"Expected a non-zero timestamp on server session property send, got {sent.Timestamp}.");
+		}
+
+		[Fact(Skip = "Review finding: NetSync.SetNetworkValue relays raw client bytes before ValueChangedByNetwork can validate or reject them")]
+		public void ServerRelay_OfBothProperty_ShouldRunAfterValueChangedByNetworkValidation()
+		{
+			GivenServer();
+			NetSync<int> property = new NetSync<int>(new TestSessionComponent(), TransferType.Both, 10, syncOnLoad: false);
+			property.ValueChangedByNetwork += (oldVal, newVal, sender) =>
+			{
+				// Server rejects unauthorized client edit locally.
+				property.SetValue(oldVal, SyncType.None);
+			};
+			Game.ClearTraffic();
+
+			Receive(EncodePropertyPacket(property.Id, 0, SyncType.Broadcast, 999, from: ClientId), senderId: ClientId, fromServer: false);
+
+			Assert.Equal(10, property.Value);
+			Assert.Empty(Game.Sent);
+		}
+
+		[Fact(Skip = "Review finding: Entity_OnClose does not cancel queued coalesced updates, fetches, or fetch answers")]
+		public void ClosedEntity_ShouldNotFlushQueuedCoalescedUpdate()
+		{
+			GivenServer();
+			Game.Players.Add(ClientId, Vector3D.Zero);
+			MyEntity entity = Game.CreateEntity();
+			NetSync<int> property = new NetSync<int>(entity, TransferType.ServerToClient, 0, syncOnLoad: false).Coalesce();
+			Game.ClearTraffic();
+
+			property.Value = 5;
+			entity.Close();
+			Game.NextFrame();
+
+			Assert.Empty(Game.Sent);
+		}
+
+		[Fact(Skip = "Review finding: NetSync.Init does not fetch when SyncOnLoad is true on an entity already in the scene")]
+		public void EntityProperty_AddedAfterEntityEnteredScene_ShouldStillSyncOnLoad()
+		{
+			GivenClient();
+			MyEntity entity = Game.CreateEntity();
+			new NetSync<int>(entity, TransferType.ServerToClient, 0, syncOnLoad: true);
+			entity.AddToScene();
+			Game.NextFrame();
+			Game.ClearTraffic();
+
+			// A second property attached after the entity is already in the scene.
+			new NetSync<int>(entity, TransferType.ServerToClient, 0, syncOnLoad: true);
+			Game.NextFrame();
+
+			Assert.Single(Game.Sent);
+		}
+
+		[Fact(Skip = "Review finding: NetSync<T>.Descriptor dereferences MyCubeBlock.CubeGrid without a null check")]
+		public void Descriptor_OnBlockWithNullCubeGrid_ShouldNotThrowWhenLoggingTraffic()
+		{
+			GivenClient();
+			NetworkAPI.LogNetworkTraffic = true;
+			MyCubeBlock block = new MyCubeBlock { CubeGrid = null };
+			Game.Entities.Add(block);
+
+			Exception thrown = Record.Exception(() => new NetSync<int>(block, TransferType.Both, 0, syncOnLoad: false));
+
+			Assert.Null(thrown);
+		}
+
+		[Fact(Skip = "Review finding: Server.ShowLocally displays directed chat messages on the listen-server host even when aimed at a remote client")]
+		public void ServerDirectedChatMessage_ToRemoteClient_ShouldNotShowOnListenServerHost()
+		{
+			Server server = GivenServer(hostSteamId: HostId);
+			Game.ClearTraffic();
+
+			server.SendCommand(null, "Requires admin rights", steamId: ClientId);
+
+			Assert.Empty(Game.ShownMessages);
+		}
+	}
+}
