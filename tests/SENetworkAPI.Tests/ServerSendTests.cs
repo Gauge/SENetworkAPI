@@ -170,15 +170,27 @@ namespace SENetworkAPI.Tests
 		}
 
 		[Fact]
-		public void SendCommandTo_EchoesTheMessageOnceNotOncePerRecipient()
+		public void SendCommandTo_EchoesTheMessageOnceWhenHostIsIncluded()
 		{
 			Server server = GivenServer();
 			Game.ClearTraffic();
 
-			server.SendCommandTo(new ulong[] { 1, 2, 3, 4, 5 }, "update", "server announcement");
+			server.SendCommandTo(new ulong[] { HostId, 2, 3, 4, 5 }, "update", "server announcement");
 
 			Assert.Equal(5, Game.Sent.Count);
 			Assert.Single(Game.ShownMessages);
+		}
+
+		[Fact]
+		public void SendCommandTo_DoesNotEchoLocallyWhenHostIsExcluded()
+		{
+			Server server = GivenServer();
+			Game.ClearTraffic();
+
+			server.SendCommandTo(new ulong[] { 1, 2, 3 }, "update", "private announcement");
+
+			Assert.Equal(3, Game.Sent.Count);
+			Assert.Empty(Game.ShownMessages);
 		}
 
 		[Fact]
@@ -550,10 +562,8 @@ namespace SENetworkAPI.Tests
 		}
 
 		[Fact]
-		public void RadiusSend_WithNobodyInRange_StillEchoesTheMessage()
+		public void RadiusSend_WithHostOutOfRange_DoesNotEchoLocally()
 		{
-			// The packet is not built when there is no one to send it to, but
-			// the host still sees what it announced.
 			Server server = GivenServer();
 			MoveHostOutOfRange();
 			Game.Players.Add(201, new Vector3D(9999, 0, 0));
@@ -562,7 +572,7 @@ namespace SENetworkAPI.Tests
 			server.SendCommand("boom", Vector3D.Zero, 10, message: "kaboom");
 
 			Assert.Empty(Game.Sent);
-			Assert.Single(Game.ShownMessages);
+			Assert.Empty(Game.ShownMessages);
 		}
 
 		[Fact]

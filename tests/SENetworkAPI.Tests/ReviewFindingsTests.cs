@@ -92,7 +92,7 @@ namespace SENetworkAPI.Tests
 			Assert.Equal(HostId, DecodeCommand(relayed).SteamId);
 		}
 
-		[Fact(Skip = "Review finding: Server.SendCommand(Command, ulong, bool) does not stamp Command.Timestamp when 0")]
+		[Fact]
 		public void ServerNonPositionalNetSyncSend_ShouldStampNonZeroTimestamp()
 		{
 			GivenServer();
@@ -193,7 +193,7 @@ namespace SENetworkAPI.Tests
 			Assert.Null(thrown);
 		}
 
-		[Fact(Skip = "Review finding: Server.ShowLocally displays directed chat messages on the listen-server host even when aimed at a remote client")]
+		[Fact]
 		public void ServerDirectedChatMessage_ToRemoteClient_ShouldNotShowOnListenServerHost()
 		{
 			Server server = GivenServer(hostSteamId: HostId);

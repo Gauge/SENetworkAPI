@@ -331,7 +331,11 @@ namespace SENetworkAPI
 			Command cmd = new Command() { CommandString = commandString, Message = message, Data = data, Timestamp = (sent == null) ? DateTime.UtcNow.Ticks : sent.Value.Ticks };
 			Compress(cmd);
 
-			ShowLocally(cmd.Message);
+			ulong hostId = NetSync.LocalSender();
+			if (hostId != 0 && Array.IndexOf(steamIds, hostId) >= 0)
+			{
+				ShowLocally(cmd.Message);
+			}
 
 			for (int i = 0; i < steamIds.Length; i++)
 			{
@@ -350,9 +354,14 @@ namespace SENetworkAPI
 		internal override void SendCommand(Command cmd, ulong steamId = ulong.MinValue, bool isReliable = true)
 		{
 			Compress(cmd);
-			ShowLocally(cmd.Message);
 
-			byte[] packet = MyAPIGateway.Utilities.SerializeToBinary(cmd);
+			ulong hostId = NetSync.LocalSender();
+			if (steamId == ulong.MinValue || (hostId != 0 && steamId == hostId))
+			{
+				ShowLocally(cmd.Message);
+			}
+
+			byte[] packet = Encode(cmd);
 
 			isReliable = ResolveReliability(packet, isReliable);
 
@@ -373,15 +382,23 @@ namespace SENetworkAPI
 
 		internal override void SendCommand(Command cmd, Vector3D point, double radius = 0, ulong steamId = ulong.MinValue, bool isReliable = true)
 		{
-			ShowLocally(cmd.Message);
 			List<ulong> recipients = CollectRecipients(point, radius, steamId, cmd.SteamId);
-			try { SendPrepared(cmd, recipients, isReliable); }
+			try
+			{
+				ulong hostId = NetSync.LocalSender();
+				if (hostId != 0 && recipients.Contains(hostId))
+				{
+					ShowLocally(cmd.Message);
+				}
+
+				SendPrepared(cmd, recipients, isReliable);
+			}
 			finally { ReleaseRecipients(recipients); }
 		}
 
 		private void ShowLocally(string message)
 		{
-			if (!string.IsNullOrWhiteSpace(message) && MyAPIGateway.Multiplayer.IsServer && MyAPIGateway.Session != null)
+			if (!string.IsNullOrWhiteSpace(message) && MyAPIGateway.Multiplayer.IsServer && !MyAPIGateway.Utilities.IsDedicated && MyAPIGateway.Session != null)
 			{
 				MyAPIGateway.Utilities.ShowMessage(ModName, message);
 			}
