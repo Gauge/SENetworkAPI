@@ -547,7 +547,7 @@ namespace SENetworkAPI
 		/// <summary>
 		/// Creates the instance for this mod, a <see cref="Client"/> or a
 		/// <see cref="Server"/> depending on the game state. No-op if already
-		/// initialized.
+		/// initialized. Must run on the game update thread.
 		/// </summary>
 		/// <param name="comId">The communication channel this mod sends and listens on. Shared game wide, so pick an uncommon value</param>
 		/// <param name="modName">Sender name used for chat messages the API prints</param>

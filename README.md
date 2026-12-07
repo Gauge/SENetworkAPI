@@ -110,8 +110,11 @@ By default an assignment that does not change the value sends nothing and does
 not raise `ValueChanged`; reference types are always sent, since their contents
 can change behind the reference. `AlwaysSend()` restores the old behaviour.
 
-Coalescing applies to server relays as well as local assignments. Callbacks run
-immediately; the latest value is sent on the next flush. Client properties can
+Coalescing applies to server relays as well as local assignments. On the server,
+`ValueChanged` and `ValueChangedByNetwork` run before the property is relayed to
+clients (both immediate and coalesced), so a handler can validate, clamp, or
+revert a client write before it spreads — and any sends the handler makes itself
+reach clients before the property's relayed value. Client properties can
 share a packet across entities. Distance-limited server updates remain grouped
 by entity so each update reaches the appropriate players.
 

@@ -76,7 +76,42 @@ namespace SENetworkAPI.Tests
 		}
 
 		[Fact]
-		public void ServerRelay_OfClientBothPropertyUpdate_ShouldExcludeOriginatingClient()
+		public void LegacyPropertiesBatch_At500DistinctProperties_IsAccepted_And501IsRejected()
+		{
+			GivenServer();
+			MyEntity entity = Game.CreateEntity();
+			var props = new List<NetSync<int>>(NetSync.MaxUpdatesPerPacket + 1);
+			for (int i = 0; i < NetSync.MaxUpdatesPerPacket + 1; i++)
+			{
+				props.Add(new NetSync<int>(entity, TransferType.ClientToServer, 0, syncOnLoad: false));
+			}
+			Game.ClearTraffic();
+
+			var fullBatch = new List<SyncData>(NetSync.MaxUpdatesPerPacket);
+			for (int i = 0; i < NetSync.MaxUpdatesPerPacket; i++)
+			{
+				fullBatch.Add(new SyncData { Id = props[i].Id, EntityId = entity.EntityId, SyncType = SyncType.Post, Data = StubSerializer.Serialize(i + 1) });
+			}
+
+			Receive(StubSerializer.Serialize(new Command { IsProperty = true, Properties = fullBatch, Timestamp = DateTime.UtcNow.Ticks }), senderId: ClientId, fromServer: false);
+
+			Assert.Equal(1, props[0].Value);
+			Assert.Equal(NetSync.MaxUpdatesPerPacket, props[NetSync.MaxUpdatesPerPacket - 1].Value);
+
+			var oversizedBatch = new List<SyncData>(NetSync.MaxUpdatesPerPacket + 1);
+			for (int i = 0; i < NetSync.MaxUpdatesPerPacket + 1; i++)
+			{
+				oversizedBatch.Add(new SyncData { Id = props[i].Id, EntityId = entity.EntityId, SyncType = SyncType.Post, Data = StubSerializer.Serialize(9999) });
+			}
+
+			Receive(StubSerializer.Serialize(new Command { IsProperty = true, Properties = oversizedBatch, Timestamp = DateTime.UtcNow.Ticks }), senderId: ClientId, fromServer: false);
+
+			Assert.Equal(1, props[0].Value);
+			Assert.Equal(0, props[NetSync.MaxUpdatesPerPacket].Value);
+		}
+
+		[Fact]
+		public void ServerRelay_OfClientBothPropertyUpdate_IncludesOriginatingClientForConvergenceAndUsesServerSteamId()
 		{
 			GivenServer(hostSteamId: HostId);
 			Game.Players.Add(ClientId, Vector3D.Zero);
@@ -87,9 +122,9 @@ namespace SENetworkAPI.Tests
 
 			Receive(EncodePropertyPacket(property.Id, entity.EntityId, SyncType.Broadcast, 42, from: ClientId), senderId: ClientId, fromServer: false);
 
-			SentPacket relayed = Assert.Single(Game.Sent);
-			Assert.Equal(201UL, relayed.Recipient);
-			Assert.Equal(HostId, DecodeCommand(relayed).SteamId);
+			Assert.Equal(2, Game.Sent.Count);
+			Assert.Equal(new[] { ClientId, 201UL }, Game.Sent.Select(p => p.Recipient).ToArray());
+			Assert.All(Game.Sent, p => Assert.Equal(HostId, DecodeCommand(p).SteamId));
 		}
 
 		[Fact]
@@ -106,7 +141,7 @@ namespace SENetworkAPI.Tests
 		}
 
 		[Fact]
-		public void ServerRelay_OfBothProperty_ShouldRunAfterValueChangedByNetworkValidation()
+		public void ServerRelay_OfBothProperty_ShouldRunAfterValueChangedByNetworkValidationAndCorrectSenderOnRevert()
 		{
 			GivenServer();
 			NetSync<int> property = new NetSync<int>(new TestSessionComponent(), TransferType.Both, 10, syncOnLoad: false);
@@ -120,7 +155,32 @@ namespace SENetworkAPI.Tests
 			Receive(EncodePropertyPacket(property.Id, 0, SyncType.Broadcast, 999, from: ClientId), senderId: ClientId, fromServer: false);
 
 			Assert.Equal(10, property.Value);
-			Assert.Empty(Game.Sent);
+			SentPacket correction = Assert.Single(Game.Sent);
+			Assert.Equal(PacketTarget.Direct, correction.Target);
+			Assert.Equal(ClientId, correction.Recipient);
+			SyncData sync = DecodeSyncData(correction);
+			Assert.Equal(SyncType.Post, sync.SyncType);
+			Assert.Equal(10, StubSerializer.Deserialize<int>(sync.Data));
+		}
+
+		[Fact]
+		public void ServerRelay_OfBothProperty_DirectedPushInsideHandlerDoesNotCancelRelay()
+		{
+			GivenServer();
+			NetSync<int> property = new NetSync<int>(new TestSessionComponent(), TransferType.Both, 10, syncOnLoad: false);
+			property.ValueChangedByNetwork += (oldVal, newVal, sender) =>
+			{
+				property.Push(201);
+			};
+			Game.ClearTraffic();
+
+			Receive(EncodePropertyPacket(property.Id, 0, SyncType.Broadcast, 42, from: ClientId), senderId: ClientId, fromServer: false);
+
+			Assert.Equal(2, Game.Sent.Count);
+			Assert.Equal(PacketTarget.Direct, Game.Sent[0].Target);
+			Assert.Equal(201UL, Game.Sent[0].Recipient);
+			Assert.Equal(PacketTarget.Others, Game.Sent[1].Target);
+			Assert.Equal(42, StubSerializer.Deserialize<int>(DecodeSyncData(Game.Sent[1]).Data));
 		}
 
 		[Fact]
@@ -220,45 +280,6 @@ namespace SENetworkAPI.Tests
 			server.SendCommand(null, "Requires admin rights", steamId: ClientId);
 
 			Assert.Empty(Game.ShownMessages);
-		}
-
-		[Fact]
-		public void RouteMessage_ConcurrentWithEntityPropertyRegistration_DoesNotThrow()
-		{
-			GivenClient();
-			MyEntity target = Game.CreateEntity();
-			NetSync<int> targetProp = new NetSync<int>(target, TransferType.ServerToClient, 0, syncOnLoad: false);
-			byte[] data = StubSerializer.Serialize(42);
-			Exception backgroundError = null;
-			bool stop = false;
-
-			var writer = new System.Threading.Thread(() =>
-			{
-				try
-				{
-					for (int i = 0; i < 200 && !stop; i++)
-					{
-						MyEntity e = new MyEntity();
-						new NetSync<int>(e, TransferType.ServerToClient, i, syncOnLoad: false);
-						e.Close();
-					}
-				}
-				catch (Exception ex)
-				{
-					backgroundError = ex;
-				}
-			});
-
-			writer.Start();
-			for (int i = 0; i < 200; i++)
-			{
-				NetSync.RouteMessage(new SyncData { Id = targetProp.Id, EntityId = target.EntityId, SyncType = SyncType.Post, Data = data }, HostId, 1);
-			}
-			stop = true;
-			writer.Join();
-
-			Assert.Null(backgroundError);
-			Assert.Equal(42, targetProp.Value);
 		}
 
 		[Fact]

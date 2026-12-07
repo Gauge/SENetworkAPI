@@ -2,12 +2,15 @@
 
 ## Unreleased
 
-* Cap legacy client `Command.Properties` batches at `MaxUpdatesPerPacket`,
-  deduplicate pending `(property, target)` fetch answers in `QueueFetchAnswer`,
-  and clear `answersByTarget` after flushing.
-* Relay server `Both` property updates after `ValueChanged` and
-  `ValueChangedByNetwork` run (skipping relay if reverted, re-serializing if
-  clamped), and exclude the originating client from accepted relays.
+* Cap legacy client `Command.Properties` batches at `MaxUpdatesPerPacket` and
+  deduplicate pending `(property, target)` fetch answers in `QueueFetchAnswer`.
+* Run server `ValueChanged` and `ValueChangedByNetwork` callbacks before
+  relaying a client's `Both` property update (so a handler's own sends reach
+  clients before the property's relayed value). Reverting the value with
+  `SetValue(oldVal, SyncType.None)` sends the corrected value back to the
+  originating client instead of broadcasting; clamping re-serializes and relays
+  the updated value to all clients; a directed `Push(steamId)` inside a handler
+  no longer cancels the relay.
 * Synchronize `NetSync.RouteMessage` property registry lookups and
   `NetworkAPI.Init`/`Shutdown` against concurrent entity loading.
 * Stamp `Command.Timestamp` on non-positional server `NetSync` sends and limit

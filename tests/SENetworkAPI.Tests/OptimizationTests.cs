@@ -79,8 +79,6 @@ namespace SENetworkAPI.Tests
 		public void CoalescedRelaysKeepOnlyTheLatestValuesAndNotifyImmediately()
 		{
 			GivenServer();
-			Game.Players.Add(ClientId, Vector3D.Zero);
-			Game.Players.Add(201, Vector3D.Zero);
 			var a = new NetSync<int>(new Session(), TransferType.Both, syncOnLoad: false).Coalesce();
 			var b = new NetSync<int>(new Session(), TransferType.Both, syncOnLoad: false).Coalesce();
 			int callbacks = 0;
@@ -91,9 +89,7 @@ namespace SENetworkAPI.Tests
 			Assert.Equal(2, callbacks);
 			Assert.Empty(Game.Sent);
 			Game.NextFrame();
-			SentPacket relay = Assert.Single(Game.Sent);
-			Assert.Equal(201UL, relay.Recipient);
-			Assert.Equal(new[] { 3, 2 }, DecodeSyncDataList(relay).Select(v => StubSerializer.Deserialize<int>(v.Data)));
+			Assert.Equal(new[] { 3, 2 }, DecodeSyncDataList(Assert.Single(Game.Sent)).Select(v => StubSerializer.Deserialize<int>(v.Data)));
 		}
 
 		[Theory]

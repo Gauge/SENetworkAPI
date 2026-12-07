@@ -53,18 +53,15 @@ namespace SENetworkAPI.Tests
 			// --- server ---------------------------------------------------
 			Restart();
 			GivenServer();
-			Game.Players.Add(ClientId);
-			Game.Players.Add(201);
 			NetSync<int> serverCopy = DeclareSessionProperty(0);
 			Game.ClearTraffic();
 
 			Receive(wire);
 
 			Assert.Equal(42, serverCopy.Value);
-			// The server fans the new value back out to the other clients, excluding the originator.
+			// The server fans the new value back out to the other clients.
 			SentPacket relay = Assert.Single(Game.Sent);
-			Assert.Equal(PacketTarget.Direct, relay.Target);
-			Assert.Equal(201UL, relay.Recipient);
+			Assert.Equal(PacketTarget.Others, relay.Target);
 			Assert.Equal(42, StubSerializer.Deserialize<int>(DecodeSyncData(relay).Data));
 		}
 

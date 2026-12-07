@@ -85,8 +85,6 @@ namespace SENetworkAPI.Tests
 		public void TheServer_RebroadcastsValuesItReceives()
 		{
 			GivenServer();
-			Game.Players.Add(ClientId, Vector3D.Zero);
-			Game.Players.Add(201, Vector3D.Zero);
 			NetSync<int> property = SessionProperty();
 			Game.ClearTraffic();
 
@@ -94,8 +92,7 @@ namespace SENetworkAPI.Tests
 
 			Assert.Equal(42, property.Value);
 			SentPacket relay = Assert.Single(Game.Sent);
-			Assert.Equal(PacketTarget.Direct, relay.Target);
-			Assert.Equal(201UL, relay.Recipient);
+			Assert.Equal(PacketTarget.Others, relay.Target);
 			Assert.Equal(42, StubSerializer.Deserialize<int>(DecodeSyncData(relay).Data));
 		}
 

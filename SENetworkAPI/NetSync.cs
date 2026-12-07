@@ -109,8 +109,6 @@ namespace SENetworkAPI
 
 		internal bool IsClosed;
 
-		internal ulong RelayExclude;
-
 		/// <summary>Requests the current value from the server. No-op on a server.</summary>
 		public abstract void Fetch();
 
@@ -137,10 +135,9 @@ namespace SENetworkAPI
 		{
 			internal MyEntity Entity;
 			internal bool Lossy;
-			internal ulong Excluded;
-			public bool Equals(Destination other) { return Entity == other.Entity && Lossy == other.Lossy && Excluded == other.Excluded; }
+			public bool Equals(Destination other) { return Entity == other.Entity && Lossy == other.Lossy; }
 			public override bool Equals(object other) { return other is Destination && Equals((Destination)other); }
-			public override int GetHashCode() { return ((((Entity == null ? 0 : Entity.GetHashCode()) * 397) ^ (Lossy ? 1 : 0)) * 397) ^ Excluded.GetHashCode(); }
+			public override int GetHashCode() { return ((Entity == null ? 0 : Entity.GetHashCode()) * 397) ^ (Lossy ? 1 : 0); }
 		}
 
 		private static readonly Dictionary<Destination, int> groupIndices = new Dictionary<Destination, int>();
@@ -171,29 +168,18 @@ namespace SENetworkAPI
 		private static readonly Dictionary<ulong, List<SyncData>> answersByTarget = new Dictionary<ulong, List<SyncData>>();
 		private static readonly List<ulong> answerTargets = new List<ulong>();
 
-		internal static void QueueForFlush(NetSync property, ulong excludeSender = 0)
+		internal static void QueueForFlush(NetSync property)
 		{
 			bool schedule;
 
 			lock (locker)
 			{
-				if (property.IsClosed)
+				if (property.IsClosed || property.IsDirty)
 				{
-					return;
-				}
-
-				if (property.IsDirty)
-				{
-					if (property.RelayExclude != excludeSender)
-					{
-						property.RelayExclude = 0;
-					}
-
 					return;
 				}
 
 				property.IsDirty = true;
-				property.RelayExclude = excludeSender;
 				pending.Add(property);
 				schedule = ClaimFlush();
 			}
@@ -302,8 +288,7 @@ namespace SENetworkAPI
 				if (property.IsClosed || !property.IsDirty || property.IsInFlush) continue;
 				Destination destination = new Destination {
 					Entity = server != null && property.LimitToSyncDistance ? property.Entity : null,
-					Lossy = property.IsLossy,
-					Excluded = server != null ? property.RelayExclude : 0
+					Lossy = property.IsLossy
 				};
 				int index;
 				if (!groupIndices.TryGetValue(destination, out index))
@@ -329,12 +314,7 @@ namespace SENetworkAPI
 				{
 					if (server != null && first.LimitToSyncDistance && first.Entity != null)
 					{
-						recipients = server.CollectRecipients(first.Entity.PositionComp.GetPosition(), 0, 0, LocalSender(), first.RelayExclude);
-						if (recipients.Count == 0) continue;
-					}
-					else if (server != null && first.RelayExclude != 0 && first.RelayExclude != LocalSender())
-					{
-						recipients = server.CollectAllRecipients(LocalSender(), first.RelayExclude);
+						recipients = server.CollectRecipients(first.Entity.PositionComp.GetPosition(), 0, 0, LocalSender());
 						if (recipients.Count == 0) continue;
 					}
 					batch.Clear();
@@ -357,11 +337,7 @@ namespace SENetworkAPI
 					{
 						// Cancel unsent entries, but retain updates queued by callbacks
 						// after a property was collected for this packet.
-						if (properties[j].IsInFlush)
-						{
-							properties[j].IsDirty = false;
-							properties[j].RelayExclude = 0;
-						}
+						if (properties[j].IsInFlush) properties[j].IsDirty = false;
 						properties[j].IsInFlush = false;
 					}
 					properties.Clear();
@@ -448,7 +424,6 @@ namespace SENetworkAPI
 			}
 
 			answerTargets.Clear();
-			answersByTarget.Clear();
 		}
 
 		private static void CollectAnswer(NetSync property, ulong sender, List<SyncData> into)
@@ -473,7 +448,6 @@ namespace SENetworkAPI
 		private static void Collect(NetSync property, List<SyncData> into)
 		{
 			property.IsDirty = false;
-			property.RelayExclude = 0;
 
 			SyncData update = property.BuildUpdate(SyncType.Broadcast);
 
@@ -692,7 +666,7 @@ namespace SENetworkAPI
 		private string sessionName;
 		private bool alwaysSend;
 		private int _setVersion;
-		private int _sendVersion;
+		private int _broadcastVersion;
 
 		private static readonly bool ComparisonIsMeaningful = IsComparisonMeaningful();
 		private static readonly EqualityComparer<T> Comparer = EqualityComparer<T>.Default;
@@ -879,7 +853,6 @@ namespace SENetworkAPI
 						properties[i].IsClosed = true;
 						properties[i].IsDirty = false;
 						properties[i].IsFetchPending = false;
-						properties[i].RelayExclude = 0;
 					}
 
 					PropertiesByEntity.Remove(entity);
@@ -942,7 +915,7 @@ namespace SENetworkAPI
 
 			if (Coalesced && syncType == SyncType.Broadcast)
 			{
-				_sendVersion++;
+				_broadcastVersion++;
 				QueueForFlush(this);
 			}
 			else
@@ -974,7 +947,7 @@ namespace SENetworkAPI
 			}
 
 			int setVersion = _setVersion;
-			int sendVersion = _sendVersion;
+			int broadcastVersion = _broadcastVersion;
 
 			try
 			{
@@ -996,27 +969,30 @@ namespace SENetworkAPI
 
 			if (MyAPIGateway.Multiplayer.IsServer)
 			{
-				if (_sendVersion != sendVersion)
+				if (_broadcastVersion != broadcastVersion)
 				{
 					return;
 				}
 
-				ulong relayExclude = sender;
 				byte[] relayData = data;
 
 				if (_setVersion != setVersion)
 				{
 					if (ComparisonIsMeaningful && Comparer.Equals(_value, oldval))
 					{
+						if (sender != 0 && sender != LocalSender())
+						{
+							SendValue(SyncType.Post, sender);
+						}
+
 						return;
 					}
 
 					relayData = null;
-					relayExclude = 0;
 				}
 
-				if (Coalesced) QueueForFlush(this, relayExclude);
-				else SendValue(SyncType.Broadcast, ulong.MinValue, relayData, relayExclude);
+				if (Coalesced) QueueForFlush(this);
+				else SendValue(SyncType.Broadcast, ulong.MinValue, relayData);
 			}
 		}
 
@@ -1083,7 +1059,7 @@ namespace SENetworkAPI
 			return session == null || session.OnlineMode != MyOnlineModeEnum.OFFLINE;
 		}
 
-		private void SendValue(SyncType syncType = SyncType.Broadcast, ulong sendTo = ulong.MinValue, byte[] serializedValue = null, ulong excludeSender = 0)
+		private void SendValue(SyncType syncType = SyncType.Broadcast, ulong sendTo = ulong.MinValue, byte[] serializedValue = null)
 		{
 			if (IsClosed)
 			{
@@ -1091,10 +1067,9 @@ namespace SENetworkAPI
 			}
 
 			IsDirty = false;
-			RelayExclude = 0;
-			if (syncType != SyncType.None)
+			if (syncType == SyncType.Broadcast && sendTo == ulong.MinValue)
 			{
-				_sendVersion++;
+				_broadcastVersion++;
 			}
 			Server server = NetworkAPI.Instance as Server;
 			List<ulong> recipients = null;
@@ -1157,12 +1132,7 @@ namespace SENetworkAPI
 
 				if (server != null && LimitToSyncDistance && Entity != null)
 				{
-					recipients = server.CollectRecipients(Entity.PositionComp.GetPosition(), 0, sendTo, LocalSender(), excludeSender);
-					if (recipients.Count == 0) return;
-				}
-				else if (server != null && sendTo == ulong.MinValue && excludeSender != 0 && excludeSender != LocalSender())
-				{
-					recipients = server.CollectAllRecipients(LocalSender(), excludeSender);
+					recipients = server.CollectRecipients(Entity.PositionComp.GetPosition(), 0, sendTo, LocalSender());
 					if (recipients.Count == 0) return;
 				}
 
