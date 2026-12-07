@@ -291,6 +291,11 @@ namespace SENetworkAPI
 					}
 					else if (cmd.Properties != null)
 					{
+						if (!fromServer && cmd.Properties.Count > NetSync.MaxUpdatesPerPacket)
+						{
+							return;
+						}
+
 						for (int i = 0; i < cmd.Properties.Count; i++)
 						{
 							NetSync.RouteMessage(cmd.Properties[i], cmd.SteamId, cmd.Timestamp);

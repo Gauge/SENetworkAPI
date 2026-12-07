@@ -18,7 +18,7 @@ namespace SENetworkAPI.Tests
 	{
 		private class TestSessionComponent : MySessionComponentBase { }
 
-		[Fact(Skip = "Review finding: legacy Command.Properties has no count limit and QueueFetchAnswer does not deduplicate (property, sender)")]
+		[Fact]
 		public void LegacyPropertiesBatch_WithExcessiveDuplicateFetches_ShouldBeCappedAndDeduplicated()
 		{
 			GivenServer();
@@ -44,6 +44,35 @@ namespace SENetworkAPI.Tests
 			Game.NextFrame();
 
 			Assert.True(fetchCallbacks <= 1, $"Expected at most 1 fetch callback after capping/deduping, got {fetchCallbacks}.");
+		}
+
+		[Fact]
+		public void DuplicateFetchesWithinLimit_AreDeduplicatedPerPropertyAndSender()
+		{
+			GivenServer();
+			NetSync<int> property = new NetSync<int>(new TestSessionComponent(), TransferType.ServerToClient, 7, syncOnLoad: false);
+			int fetchCallbacks = 0;
+			property.BeforeFetchRequestResponse += _ => fetchCallbacks++;
+			Game.ClearTraffic();
+
+			List<SyncData> fetches = new List<SyncData>();
+			for (int i = 0; i < 10; i++)
+			{
+				fetches.Add(new SyncData { Id = property.Id, EntityId = 0, SyncType = SyncType.Fetch });
+			}
+
+			byte[] packet = StubSerializer.Serialize(new Command {
+				IsProperty = true,
+				Properties = fetches,
+				Timestamp = DateTime.UtcNow.Ticks,
+			});
+
+			Receive(packet, senderId: ClientId, fromServer: false);
+			Receive(packet, senderId: ClientId + 1, fromServer: false);
+			Game.NextFrame();
+
+			Assert.Equal(2, fetchCallbacks);
+			Assert.Equal(2, Game.Sent.Count);
 		}
 
 		[Fact(Skip = "Review finding: NetSync.SetNetworkValue relays without excluding the originating client or preserving its sender ID")]

@@ -65,6 +65,7 @@ namespace SENetworkAPI
 				pendingAnswers.Clear();
 				dueAnswers.Clear();
 				pendingAnswerTargets.Clear();
+				pendingAnswerKeys.Clear();
 				dueAnswerTargets.Clear();
 				answersByTarget.Clear();
 				answerTargets.Clear();
@@ -148,8 +149,18 @@ namespace SENetworkAPI
 		private static List<NetSync> pendingFetches = new List<NetSync>();
 		private static List<NetSync> dueFetches = new List<NetSync>();
 
+		private struct FetchAnswerKey : IEquatable<FetchAnswerKey>
+		{
+			internal NetSync Property;
+			internal ulong Target;
+			public bool Equals(FetchAnswerKey other) { return Property == other.Property && Target == other.Target; }
+			public override bool Equals(object other) { return other is FetchAnswerKey && Equals((FetchAnswerKey)other); }
+			public override int GetHashCode() { return ((Property == null ? 0 : Property.GetHashCode()) * 397) ^ Target.GetHashCode(); }
+		}
+
 		private static List<NetSync> pendingAnswers = new List<NetSync>();
 		private static List<ulong> pendingAnswerTargets = new List<ulong>();
+		private static readonly HashSet<FetchAnswerKey> pendingAnswerKeys = new HashSet<FetchAnswerKey>();
 		private static List<NetSync> dueAnswers = new List<NetSync>();
 		private static List<ulong> dueAnswerTargets = new List<ulong>();
 		private static readonly Dictionary<ulong, List<SyncData>> answersByTarget = new Dictionary<ulong, List<SyncData>>();
@@ -205,6 +216,11 @@ namespace SENetworkAPI
 
 			lock (locker)
 			{
+				if (!pendingAnswerKeys.Add(new FetchAnswerKey { Property = property, Target = sendTo }))
+				{
+					return;
+				}
+
 				pendingAnswers.Add(property);
 				pendingAnswerTargets.Add(sendTo);
 				schedule = ClaimFlush();
@@ -252,6 +268,7 @@ namespace SENetworkAPI
 				dueAnswerTargets = pendingAnswerTargets;
 				pendingAnswerTargets = swapTargets;
 				pendingAnswerTargets.Clear();
+				pendingAnswerKeys.Clear();
 			}
 
 			FlushUpdates();
@@ -396,6 +413,7 @@ namespace SENetworkAPI
 			}
 
 			answerTargets.Clear();
+			answersByTarget.Clear();
 		}
 
 		private static void CollectAnswer(NetSync property, ulong sender, List<SyncData> into)
