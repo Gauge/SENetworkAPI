@@ -48,7 +48,7 @@ namespace SENetworkAPI
 		}
 
 		// Each caller owns its list until release, including during reentrant sends.
-		internal List<ulong> CollectRecipients(Vector3D point, double radius, ulong sendTo, ulong excluded)
+		internal List<ulong> CollectRecipients(Vector3D point, double radius, ulong sendTo, ulong excluded, ulong excluded2 = 0)
 		{
 			List<ulong> recipients = m_recipientPool.Count == 0 ? new List<ulong>() : m_recipientPool.Pop();
 			try
@@ -73,7 +73,7 @@ namespace SENetworkAPI
 					m_previousMatchCount >= m_snapshotCount - 1 && AllPlayersInRange(point, squared))
 				{
 					for (int i = 0; i < m_snapshotCount; i++)
-						if (m_snapshotIds[i] != excluded) recipients.Add(m_snapshotIds[i]);
+						if (m_snapshotIds[i] != excluded && (excluded2 == 0 || m_snapshotIds[i] != excluded2)) recipients.Add(m_snapshotIds[i]);
 					m_previousMatchCount = recipients.Count;
 					return recipients;
 				}
@@ -97,7 +97,7 @@ namespace SENetworkAPI
 						for (int i = start; i < end; i++)
 						{
 							int index = m_sortedIndices[i];
-							if (InRange(index, point, squared, excluded)) m_matches[matches++] = index;
+							if (InRange(index, point, squared, excluded, excluded2)) m_matches[matches++] = index;
 						}
 						// Preserve snapshot recipient order, including during nested sends.
 						Array.Sort(m_matches, 0, matches);
@@ -108,7 +108,7 @@ namespace SENetworkAPI
 				}
 
 				for (int i = 0; i < m_snapshotCount; i++)
-					if (InRange(i, point, squared, excluded)) recipients.Add(m_snapshotIds[i]);
+					if (InRange(i, point, squared, excluded, excluded2)) recipients.Add(m_snapshotIds[i]);
 				m_previousMatchCount = recipients.Count;
 				return recipients;
 			}
@@ -119,11 +119,31 @@ namespace SENetworkAPI
 			}
 		}
 
-		private bool InRange(int index, Vector3D point, double squared, ulong excluded)
+		internal List<ulong> CollectAllRecipients(ulong excluded, ulong excluded2 = 0)
+		{
+			List<ulong> recipients = m_recipientPool.Count == 0 ? new List<ulong>() : m_recipientPool.Pop();
+			try
+			{
+				RefreshSnapshot();
+				for (int i = 0; i < m_snapshotCount; i++)
+				{
+					ulong id = m_snapshotIds[i];
+					if (id != excluded && (excluded2 == 0 || id != excluded2)) recipients.Add(id);
+				}
+				return recipients;
+			}
+			catch
+			{
+				ReleaseRecipients(recipients);
+				throw;
+			}
+		}
+
+		private bool InRange(int index, Vector3D point, double squared, ulong excluded, ulong excluded2)
 		{
 			Vector3D position = m_snapshotPositions[index];
 			double dx = position.X - point.X, dy = position.Y - point.Y, dz = position.Z - point.Z;
-			return m_snapshotIds[index] != excluded && dx * dx + dy * dy + dz * dz < squared;
+			return m_snapshotIds[index] != excluded && (excluded2 == 0 || m_snapshotIds[index] != excluded2) && dx * dx + dy * dy + dz * dz < squared;
 		}
 
 		private static double Coordinate(Vector3D point, int axis)

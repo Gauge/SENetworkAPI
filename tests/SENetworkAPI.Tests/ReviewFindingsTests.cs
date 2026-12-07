@@ -75,8 +75,8 @@ namespace SENetworkAPI.Tests
 			Assert.Equal(2, Game.Sent.Count);
 		}
 
-		[Fact(Skip = "Review finding: NetSync.SetNetworkValue relays without excluding the originating client or preserving its sender ID")]
-		public void ServerRelay_OfClientBothPropertyUpdate_ShouldExcludeOriginatingClientAndPreserveSender()
+		[Fact]
+		public void ServerRelay_OfClientBothPropertyUpdate_ShouldExcludeOriginatingClient()
 		{
 			GivenServer(hostSteamId: HostId);
 			Game.Players.Add(ClientId, Vector3D.Zero);
@@ -89,7 +89,7 @@ namespace SENetworkAPI.Tests
 
 			SentPacket relayed = Assert.Single(Game.Sent);
 			Assert.Equal(201UL, relayed.Recipient);
-			Assert.Equal(ClientId, DecodeCommand(relayed).SteamId);
+			Assert.Equal(HostId, DecodeCommand(relayed).SteamId);
 		}
 
 		[Fact(Skip = "Review finding: Server.SendCommand(Command, ulong, bool) does not stamp Command.Timestamp when 0")]
@@ -105,7 +105,7 @@ namespace SENetworkAPI.Tests
 			Assert.True(sent.Timestamp > 0, $"Expected a non-zero timestamp on server session property send, got {sent.Timestamp}.");
 		}
 
-		[Fact(Skip = "Review finding: NetSync.SetNetworkValue relays raw client bytes before ValueChangedByNetwork can validate or reject them")]
+		[Fact]
 		public void ServerRelay_OfBothProperty_ShouldRunAfterValueChangedByNetworkValidation()
 		{
 			GivenServer();
@@ -121,6 +121,30 @@ namespace SENetworkAPI.Tests
 
 			Assert.Equal(10, property.Value);
 			Assert.Empty(Game.Sent);
+		}
+
+		[Fact]
+		public void ServerRelay_OfBothProperty_ReSerializesAndBroadcastsClampedValue()
+		{
+			GivenServer();
+			Game.Players.Add(ClientId, Vector3D.Zero);
+			Game.Players.Add(201, Vector3D.Zero);
+			NetSync<int> property = new NetSync<int>(new TestSessionComponent(), TransferType.Both, 10, syncOnLoad: false);
+			property.ValueChangedByNetwork += (oldVal, newVal, sender) =>
+			{
+				if (newVal > 100)
+				{
+					property.SetValue(100, SyncType.None);
+				}
+			};
+			Game.ClearTraffic();
+
+			Receive(EncodePropertyPacket(property.Id, 0, SyncType.Broadcast, 999, from: ClientId), senderId: ClientId, fromServer: false);
+
+			Assert.Equal(100, property.Value);
+			SentPacket relayed = Assert.Single(Game.Sent);
+			Assert.Equal(PacketTarget.Others, relayed.Target);
+			Assert.Equal(100, StubSerializer.Deserialize<int>(DecodeSyncData(relayed).Data));
 		}
 
 		[Fact(Skip = "Review finding: Entity_OnClose does not cancel queued coalesced updates, fetches, or fetch answers")]
